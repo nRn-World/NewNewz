@@ -36,12 +36,18 @@ echo "Using Android build-tools: $LATEST_BT"
 
 WORK="$ANDROID_DIR/.build"
 rm -rf "$WORK"
-mkdir -p "$WORK/res/values" "$WORK/res/drawable" "$WORK/res/mipmap-hdpi" "$WORK/res/mipmap-xxxhdpi" "$WORK/compiled_res" "$WORK/gen" "$WORK/classes" "$WORK/dex"
+mkdir -p "$WORK/res/values" "$WORK/res/drawable" "$WORK/res/mipmap-hdpi" "$WORK/res/mipmap-xxxhdpi" "$WORK/res/mipmap-anydpi-v26" "$WORK/compiled_res" "$WORK/gen" "$WORK/classes" "$WORK/dex"
 
 cp "$ANDROID_DIR/res/values/strings.xml" "$WORK/res/values/strings.xml"
+cp "$ANDROID_DIR/res/values/colors.xml" "$WORK/res/values/colors.xml"
 cp "$ANDROID_DIR/res/drawable/ic_stat_notify.xml" "$WORK/res/drawable/ic_stat_notify.xml"
+cp "$ANDROID_DIR/res/mipmap-anydpi-v26/ic_launcher.xml" "$WORK/res/mipmap-anydpi-v26/ic_launcher.xml"
+cp "$ANDROID_DIR/res/mipmap-anydpi-v26/ic_launcher_round.xml" "$WORK/res/mipmap-anydpi-v26/ic_launcher_round.xml"
 cp "$ROOT_DIR/public/icons/icon-192.png" "$WORK/res/mipmap-hdpi/ic_launcher.png"
+cp "$ROOT_DIR/public/icons/icon-192.png" "$WORK/res/mipmap-hdpi/ic_launcher_round.png"
 cp "$ROOT_DIR/public/icons/icon-512.png" "$WORK/res/mipmap-xxxhdpi/ic_launcher.png"
+cp "$ROOT_DIR/public/icons/icon-512.png" "$WORK/res/mipmap-xxxhdpi/ic_launcher_round.png"
+cp "$ROOT_DIR/public/icons/icon-maskable-512.png" "$WORK/res/mipmap-xxxhdpi/ic_launcher_foreground.png"
 
 # 1. Compile & link Android resources -> R.java + resource APK
 "$AAPT2" compile --dir "$WORK/res" -o "$WORK/compiled_res/resources.zip"

@@ -126,7 +126,7 @@ footer{margin-top:auto;padding-top:8px;border-top:1px solid var(--ink);color:var
 [dir=rtl] .maplibregl-ctrl-bottom-right{right:auto;left:0}
 
 @media(max-width:700px){
-  .panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-width:none;height:50%;box-shadow:4px 4px 0 var(--red);transform:none;gap:8px;padding:6px 14px 12px}
+  .panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-width:none;height:50%;box-shadow:4px 4px 0 var(--red);transform:none;gap:8px;padding:6px 14px calc(12px + env(safe-area-inset-bottom, 0px));overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch}
   .panel.snap-peek{height:16%}
   .panel.snap-half{height:50%}
   .panel.snap-full{height:88%}

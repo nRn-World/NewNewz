@@ -301,13 +301,13 @@ function buildPlaceQueries(place) {
   const parentKey = ctx ? (normStr(ctx.name).split(' ').filter((w) => w.length >= 3).sort((a, b) => b.length - a.length)[0] || '') : ''
   const newsQueries = small && ctx
     ? [
-        ...new Set([
-          ...(hasHouseNo ? [`"${own.name}" "${ctx.name}"`] : []),
-          `"${cleanOwn}" "${ctx.name}"`,
-          `"${cleanOwn}" ${ctx.name}`,
-          ...(cleanOwn.length >= 4 ? [`"${cleanOwn}"`] : []),
-        ]),
-      ]
+      ...new Set([
+        ...(hasHouseNo ? [`"${own.name}" "${ctx.name}"`] : []),
+        `"${cleanOwn}" "${ctx.name}"`,
+        `"${cleanOwn}" ${ctx.name}`,
+        ...(cleanOwn.length >= 4 ? [`"${cleanOwn}"`] : []),
+      ]),
+    ]
     : mustKey.length <= 3 && ctx
       ? [`"${cleanOwn}" "${ctx.name}"`]
       : [`"${cleanOwn}"`]
@@ -418,10 +418,10 @@ async function checkNewsForPlace(place, queries, mustKey, sharedPolisenPromise, 
       const events = sharedPolisenPromise
         ? await sharedPolisenPromise()
         : await fetch('https://polisen.se/api/events', {
-            headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NewNewzPush/1.0)' },
-            cf: { cacheTtl: 180, cacheEverything: true },
-            signal: AbortSignal.timeout(5500),
-          }).then((pr) => (pr.ok ? pr.json() : []))
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NewNewzPush/1.0)' },
+          cf: { cacheTtl: 180, cacheEverything: true },
+          signal: AbortSignal.timeout(5500),
+        }).then((pr) => (pr.ok ? pr.json() : []))
       if (Array.isArray(events)) {
         for (const ev of events.slice(0, 150)) {
           const hay = `${ev?.name ?? ''} ${ev?.summary ?? ''} ${ev?.location?.name ?? ''}`
@@ -1147,7 +1147,7 @@ export default {
                 headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` },
               }),
             )
-            .catch(() => {})
+            .catch(() => { })
         }
         return new Response(txt, {
           status: 200,

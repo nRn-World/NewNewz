@@ -41,7 +41,7 @@ public final class FavoriteChecker {
     public static final int JOB_ID = 4201;
     private static final int MAX_FAVS = 40;
     private static final int MAX_HTTP_BYTES = 3 * 1024 * 1024;
-    private static final String ANDROID_UA = "Mozilla/5.0 (Android; NewNewzAndroidAPK/1.5)";
+    private static final String ANDROID_UA = "Mozilla/5.0 (Android; NewNewzAndroidAPK/1.6)";
 
     private static final Pattern ITEM_RE = Pattern.compile("<item\\b[^>]*>([\\s\\S]*?)</item>", Pattern.CASE_INSENSITIVE);
     private static final Pattern TITLE_RE = Pattern.compile("<title>(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([\\s\\S]*?))</title>", Pattern.CASE_INSENSITIVE);

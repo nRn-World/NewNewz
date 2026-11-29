@@ -7,6 +7,7 @@ import {
   isStandaloneApp,
   markInstallPromptDismissed,
   requestAppNotificationPermission,
+  shareViaNativeAndroid,
   shouldAutoPromptInstall,
 } from './androidBridge'
 import { norm } from './areas'
@@ -570,8 +571,10 @@ export default function App() {
   const sharePlace = async () => {
     if (!place) return
     const url = `${location.origin}${location.pathname}#p=${encodePlace(place, level)}`
+    const title = `NewNewz · ${label(place)}`
+    if (shareViaNativeAndroid(title, `${title}\n${url}`)) return
     try {
-      if (navigator.share) await navigator.share({ title: `NewNewz · ${label(place)}`, url })
+      if (navigator.share) await navigator.share({ title, url })
       else {
         await navigator.clipboard.writeText(url)
         setCopied(true)
@@ -1246,21 +1249,23 @@ export default function App() {
             </ol>
           </>
         )}
-        <div className="support-card">
-          <div className="support-icon-wrap">
-            <img src={`${import.meta.env.BASE_URL}icons/kofi-coffee.png`} alt="" className="support-coffee-icon" width="54" height="54" />
+        {!isNativeAndroidApp() && (
+          <div className="support-card">
+            <div className="support-icon-wrap">
+              <img src={`${import.meta.env.BASE_URL}icons/kofi-coffee.png`} alt="" className="support-coffee-icon" width="54" height="54" />
+            </div>
+            <div className="support-content">
+              <h3 className="support-title">☕ THE WALL OF FAME</h3>
+              <p className="support-desc">
+                Support the development of NewNewz by buying me a coffee. Your contribution helps keep this app free and continuously improving!
+              </p>
+              <a href="https://ko-fi.com/nrnworld" target="_blank" rel="noopener noreferrer" className="support-kofi-btn">
+                <img src={`${import.meta.env.BASE_URL}icons/kofi-coffee.png`} alt="" className="support-btn-icon" width="16" height="16" />
+                <span>Click here to buy me a coffee</span>
+              </a>
+            </div>
           </div>
-          <div className="support-content">
-            <h3 className="support-title">☕ THE WALL OF FAME</h3>
-            <p className="support-desc">
-              Support the development of NewNewz by buying me a coffee. Your contribution helps keep this app free and continuously improving!
-            </p>
-            <a href="https://ko-fi.com/nrnworld" target="_blank" rel="noopener noreferrer" className="support-kofi-btn">
-              <img src={`${import.meta.env.BASE_URL}icons/kofi-coffee.png`} alt="" className="support-btn-icon" width="16" height="16" />
-              <span>Click here to buy me a coffee</span>
-            </a>
-          </div>
-        </div>
+        )}
         <footer className="site-footer">
           <strong>by nRnWorld</strong>
           <div className="footer-links">
@@ -1308,6 +1313,13 @@ export default function App() {
             </span>
             <a href="https://nrnworld.one" target="_blank" rel="noopener noreferrer" className="footer-web">
               nrnworld.one ↗
+            </a>
+            <a
+              href={`${import.meta.env.BASE_URL}${lang === 'sv' ? 'privacy-sv.html' : 'privacy.html'}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {lang === 'sv' ? 'Integritet' : 'Privacy'}
             </a>
           </div>
         </footer>

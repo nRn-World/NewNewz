@@ -6,11 +6,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Message;
 import android.provider.Settings;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,6 +23,7 @@ import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -27,6 +31,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 
@@ -41,10 +48,13 @@ public class MainActivity extends Activity {
     private static final String HOME_URL = "https://nrnworld.one/NewNewz/";
     private static final int REQ_NOTIFICATIONS = 1001;
     private static final int REQ_LOCATION = 1002;
+    private static final int REQ_FILE_CHOOSER = 1003;
     private static final int MAX_FETCH_BYTES = 4 * 1024 * 1024;
     private static final String PREF_ASKED_NOTIF = "asked_notif_once";
 
     private WebView webView;
+    private View splashOverlay;
+    private ValueCallback<Uri[]> filePathCallback;
     private String pendingGeoOrigin;
     private GeolocationPermissions.Callback pendingGeoCallback;
     private long lastResumePollMs = 0L;
@@ -65,15 +75,29 @@ public class MainActivity extends Activity {
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#14110C"));
         configureWebView(webView);
-        // Android 15+ draws apps edge to edge; keep the page out from under the status and navigation bars
+        // Android 15/16 draws apps edge to edge; keep content clear of status bar, nav bar, display cutouts, and IME
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#14110C"));
         root.addView(webView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        splashOverlay = createSplashOverlay();
+        root.addView(splashOverlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
+            @SuppressWarnings("deprecation")
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                if (Build.VERSION.SDK_INT >= 30) {
+                    Insets bars = insets.getInsets(
+                            WindowInsets.Type.systemBars()
+                                    | WindowInsets.Type.displayCutout()
+                                    | WindowInsets.Type.ime()
+                    );
+                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                } else {
+                    v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                            insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                }
                 return insets;
             }
         });
@@ -82,7 +106,7 @@ public class MainActivity extends Activity {
         String startUrl = resolveIntentUrl(getIntent());
         webView.loadUrl(startUrl != null ? startUrl : HOME_URL);
 
-        // Prompt for Android 13+ notification permission on first APK launch so favourite alerts work immediately
+        // Prompt for Android 13+ notification permission on first launch so favourite alerts work immediately
         if (Build.VERSION.SDK_INT >= 33 && !NotificationHelper.hasPermission(this)) {
             webView.postDelayed(new Runnable() {
                 @Override
@@ -91,6 +115,46 @@ public class MainActivity extends Activity {
                 }
             }, 1200L);
         }
+    }
+
+    private View createSplashOverlay() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(Color.parseColor("#14110C"));
+
+        TextView brand = new TextView(this);
+        brand.setText("NewNewz");
+        brand.setTextColor(Color.parseColor("#EFE6CF"));
+        brand.setTextSize(38f);
+        brand.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        brand.setGravity(Gravity.CENTER);
+        box.addView(brand);
+
+        View rule = new View(this);
+        rule.setBackgroundColor(Color.parseColor("#C8321E"));
+        float density = getResources().getDisplayMetrics().density;
+        LinearLayout.LayoutParams ruleLp = new LinearLayout.LayoutParams((int) (140 * density), (int) (3 * density));
+        ruleLp.topMargin = (int) (10 * density);
+        ruleLp.bottomMargin = (int) (22 * density);
+        box.addView(rule, ruleLp);
+
+        ProgressBar spinner = new ProgressBar(this);
+        spinner.setIndeterminate(true);
+        box.addView(spinner);
+        return box;
+    }
+
+    private void hideSplashOverlay() {
+        if (splashOverlay == null || splashOverlay.getVisibility() != View.VISIBLE) return;
+        final View overlay = splashOverlay;
+        splashOverlay = null;
+        overlay.animate().alpha(0f).setDuration(200L).withEndAction(new Runnable() {
+            @Override
+            public void run() {
+                overlay.setVisibility(View.GONE);
+            }
+        }).start();
     }
 
     @Override
@@ -181,11 +245,22 @@ public class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
-        s.setUserAgentString(s.getUserAgentString() + " NewNewzAndroidAPK/1.5");
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        if (Build.VERSION.SDK_INT >= 26) {
+            s.setSafeBrowsingEnabled(true);
+        }
+        s.setUserAgentString(s.getUserAgentString() + " NewNewzAndroidAPK/1.6");
 
         wv.addJavascriptInterface(new AndroidBridge(), "NewNewzAndroid");
 
         wv.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                hideSplashOverlay();
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -205,6 +280,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
+                    hideSplashOverlay();
                     String offlineHtml = "<!doctype html><html><head><meta charset='utf-8'>"
                             + "<meta name='viewport' content='width=device-width,initial-scale=1'>"
                             + "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#14110c;color:#efe6cf;"
@@ -237,6 +313,24 @@ public class MainActivity extends Activity {
                 transport.setWebView(tempView);
                 resultMsg.sendToTarget();
                 return true;
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> callback, FileChooserParams fileChooserParams) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                }
+                filePathCallback = callback;
+                try {
+                    Intent chooser = fileChooserParams != null
+                            ? fileChooserParams.createIntent()
+                            : new Intent(Intent.ACTION_GET_CONTENT).setType("application/json");
+                    startActivityForResult(chooser, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception e) {
+                    filePathCallback = null;
+                    return false;
+                }
             }
 
             @Override
@@ -330,6 +424,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE_CHOOSER && filePathCallback != null) {
+            Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+        }
+    }
+
+    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_NOTIFICATIONS) {
@@ -364,6 +468,27 @@ public class MainActivity extends Activity {
     public final class AndroidBridge {
         @JavascriptInterface
         public boolean isAndroidApk() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean shareText(final String title, final String text) {
+            if (text == null || text.isEmpty()) return false;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType("text/plain");
+                        if (title != null && !title.isEmpty()) {
+                            send.putExtra(Intent.EXTRA_SUBJECT, title);
+                        }
+                        send.putExtra(Intent.EXTRA_TEXT, text);
+                        startActivity(Intent.createChooser(send, title != null && !title.isEmpty() ? title : "NewNewz"));
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
             return true;
         }
 

@@ -16,6 +16,7 @@ interface NativeAndroidBridge {
   notifyNow?: (title: string, body: string, deepUrl: string, tag: string) => boolean
   checkNow?: () => void
   fetchAsync?: (reqId: string, targetUrl: string, cookie: string, encoding: string) => void
+  shareText?: (title: string, text: string) => boolean
 }
 
 declare global {
@@ -226,6 +227,15 @@ export function markInstallPromptDismissed(): void {
   try {
     localStorage.setItem(DISMISS_KEY, String(Date.now()))
   } catch { /* ignore */ }
+}
+
+export function shareViaNativeAndroid(title: string, text: string): boolean {
+  if (typeof window === 'undefined' || !window.NewNewzAndroid?.shareText) return false
+  try {
+    return window.NewNewzAndroid.shareText(title, text)
+  } catch {
+    return false
+  }
 }
 
 export function apkDownloadUrl(): string {
