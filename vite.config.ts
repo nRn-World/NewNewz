@@ -3,7 +3,7 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig(({ command, isPreview }) => ({
-  base: command === 'build' || isPreview ? '/NewNewz/' : '/', // served from nrnworld.one/NewNewz/
+  base: process.env.VITE_BASE || (command === 'build' || isPreview ? '/NewNewz/' : '/'), // served from nrnworld.one/NewNewz/
   plugins: [react()],
   server: {
     host: '0.0.0.0',

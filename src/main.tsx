@@ -18,7 +18,7 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-// offline app shell (production build only, so the dev server is never served stale files)
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// offline app shell (production web build only; skip on browser-extension protocols)
+if ('serviceWorker' in navigator && import.meta.env.PROD && /^https?:$/i.test(location.protocol)) {
   navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {})
 }

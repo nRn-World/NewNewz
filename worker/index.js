@@ -27,9 +27,14 @@ function isTrustedOrigin(origin, env) {
  * Pages that may call the Worker at all. A request without an Origin header is not a browser page (the Android app's
  * background job, a server); browsers always send one cross-site, so other websites cannot use this as their proxy.
  */
+function isExtensionOrigin(origin) {
+  return /^(chrome|moz)-extension:\/\/[a-z0-9-]+$/i.test(origin)
+}
+
 function isAllowedOrigin(origin, env) {
   if (!origin) return true
   if (isTrustedOrigin(origin, env)) return true
+  if (isExtensionOrigin(origin)) return true
   // preview sandboxes used while developing the app
   return /^https:\/\/([a-z0-9-]+\.)*(e2b\.app|e2b\.dev|arena\.ai|arena\.site|lmarena\.ai)$/i.test(origin)
 }
@@ -747,7 +752,7 @@ export default {
     const url = new URL(req.url)
     const origin = req.headers.get('Origin') ?? ''
     const originOk = isAllowedOrigin(origin, env)
-    const isHttpOrigin = /^https?:\/\/[a-z0-9.:-]+$/i.test(origin)
+    const isHttpOrigin = /^https?:\/\/[a-z0-9.:-]+$/i.test(origin) || isExtensionOrigin(origin)
     const cors = {
       'Access-Control-Allow-Origin': isHttpOrigin ? origin : '*',
       Vary: 'Origin',

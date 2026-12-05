@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "NewNewz",
+  "version": "1.6.1",
+  "description": "Spin the 3D globe. Click any street, neighbourhood or city on Earth to read local news and forum posts.",
+  "icons": {
+    "48": "icons/icon-192.png",
+    "128": "icons/icon-192.png",
+    "192": "icons/icon-192.png"
+  },
+  "action": {
+    "default_title": "Open NewNewz",
+    "default_icon": {
+      "48": "icons/icon-192.png",
+      "128": "icons/icon-192.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "index.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "sidePanel",
+    "notifications",
+    "storage"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; worker-src 'self' blob:;"
+  }
+}
