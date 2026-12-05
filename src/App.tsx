@@ -24,6 +24,12 @@ import { type SavedArticle, loadSaved, persistSaved, toggleSavedItem } from './b
 import { exportClipCard } from './clipCard'
 import { attachForumToClusters, buildStoryTimeline, clusterArticles } from './cluster'
 import { fullDate, mediumDate, timeAgo } from './dates'
+import {
+  clearExtensionPlaceUnread,
+  consumeExtensionBgFresh,
+  syncExtensionBadge,
+  syncExtensionFavorites,
+} from './extBridge'
 import FavsPanel from './FavsPanel'
 import { Flag } from './Flags'
 import { LANGS, type Lang, loadLang, saveLang, tr } from './i18n'
@@ -491,6 +497,42 @@ export default function App() {
     void syncPushSubscription(favs, lang, quiet).then(setPushActive)
   }, [favs, lang, quiet, perm])
 
+  // Sync favourites + unread count badge to Chrome/Firefox extension background worker
+  useEffect(() => {
+    syncExtensionFavorites(favs, lang)
+  }, [favs, lang])
+
+  useEffect(() => {
+    const totalUnread = Object.values(freshArts).reduce((sum, list) => sum + list.length, 0)
+    let seen: Record<string, string[]> | undefined
+    try { seen = JSON.parse(localStorage.getItem('newnewz.seen') ?? '{}') } catch { /* ignore */ }
+    syncExtensionBadge(totalUnread, seen)
+  }, [freshArts])
+
+  useEffect(() => {
+    const pullBg = () => {
+      void consumeExtensionBgFresh().then((bg) => {
+        if (!Object.keys(bg).length) return
+        setFreshArts((prev) => {
+          const next = { ...prev }
+          for (const [k, items] of Object.entries(bg)) {
+            const existing = next[k] ?? []
+            const seenUrls = new Set(existing.map((a) => a.url))
+            const added = items.filter((a) => !seenUrls.has(a.url))
+            if (added.length) next[k] = [...added, ...existing].slice(0, 50)
+          }
+          return next
+        })
+      })
+    }
+    pullBg()
+    const onVis = () => {
+      if (document.visibilityState === 'visible') pullBg()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
+
   // In-tab favourite alerts (checks BOTH new News AND new Forum posts for saved addresses, districts, cities & countries)
   useEffect(() => {
     if (!favs.length) return
@@ -605,6 +647,7 @@ export default function App() {
 
   const openFav = (f: Place) => {
     const key = label(f)
+    clearExtensionPlaceUnread(key)
     const items = freshArts[key]
     pickOnGlobe(f, true)
     if (!items?.length) return

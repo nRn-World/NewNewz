@@ -34,7 +34,11 @@
   },
   "permissions": [
     "notifications",
-    "storage"
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://newnewz-proxy.bynrnworld.workers.dev/*"
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
