@@ -24,6 +24,24 @@ export function freqToMs(freq?: AlertFreq): number {
   return freq ? (FREQ_MS_MAP.get(freq) ?? 0) : 0
 }
 
+const MIN_ALERT_AGE_MS = 3 * 3600_000
+
+/**
+ * Returns true only if an unseen article is genuinely newer than the newest article
+ * previously seen for this favourite (watermarkMs) AND not stale.
+ */
+export function isFreshAlertItem(
+  articleTsMs: number,
+  watermarkMs: number,
+  freq?: AlertFreq,
+  nowMs = Date.now(),
+): boolean {
+  if (!Number.isFinite(articleTsMs) || articleTsMs <= 0) return false
+  const maxAgeMs = Math.max(MIN_ALERT_AGE_MS, freqToMs(freq) + MIN_ALERT_AGE_MS)
+  if (nowMs - articleTsMs > maxAgeMs) return false
+  return articleTsMs > watermarkMs
+}
+
 export type DigestItem = {
   title: string
   url: string

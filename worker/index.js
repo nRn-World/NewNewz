@@ -232,6 +232,19 @@ function articleUrl(rawLink) {
   return link
 }
 
+const parsePubTs = (block) => {
+  const pub = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i)?.[1]
+  const ms = pub ? Date.parse(pub.trim()) : 0
+  return Number.isFinite(ms) && ms > 0 ? Math.min(ms, Date.now()) : 0
+}
+
+function isFreshAlertTs(ts, watermark, intervalMs, nowMs) {
+  if (!ts || ts <= 0) return true // items without pubDate fall back to URL-seen check
+  const maxAge = Math.max(3 * 3600_000, (intervalMs || 0) + 3 * 3600_000)
+  if (nowMs - ts > maxAge) return false
+  return watermark > 0 ? ts > watermark : true
+}
+
 const LEVELS = new Set(['street', 'district', 'city', 'state', 'country'])
 const FREQ_MS = {
   instant: 0,
@@ -502,7 +515,7 @@ async function checkNewsForPlace(place, queries, mustKey, sharedPolisenPromise, 
           const d = (desc?.[1] ?? desc?.[2] ?? '').replace(/<[^>]+>/g, ' ').trim()
           const l = (link?.[1] ?? '').trim()
           // `raw` is the address as alerts stored it before articleUrl(): it keeps already-seen stories seen
-          if (t && l && hasPlaceWord(`${t} ${d}`, mustKey, parentKey)) out.push({ title: decodeEntities(t), url: articleUrl(l), raw: l, kind: 'news' })
+          if (t && l && hasPlaceWord(`${t} ${d}`, mustKey, parentKey)) out.push({ title: decodeEntities(t), url: articleUrl(l), raw: l, kind: 'news', ts: parsePubTs(block) })
         }
       }
     } catch { /* next */ }
@@ -530,7 +543,7 @@ async function checkNewsForPlace(place, queries, mustKey, sharedPolisenPromise, 
           const d = (desc?.[1] ?? desc?.[2] ?? '').replace(/<[^>]+>/g, ' ').trim()
           const l = (link?.[1] ?? '').trim()
           if (t && l && hasPlaceWord(`${t} ${d}`, mustKey, parentKey)) {
-            out.push({ title: decodeEntities(t), url: decodeEntities(l), kind: 'news' })
+            out.push({ title: decodeEntities(t), url: decodeEntities(l), kind: 'news', ts: parsePubTs(block) })
             if (out.length >= 12) break
           }
         }
@@ -556,7 +569,7 @@ async function checkNewsForPlace(place, queries, mustKey, sharedPolisenPromise, 
           const t = (title?.[1] ?? title?.[2] ?? '').trim()
           const d = (desc?.[1] ?? desc?.[2] ?? '').replace(/<[^>]+>/g, ' ').trim()
           const l = (link?.[1] ?? '').trim()
-          if (t && l && hasPlaceWord(`${t} ${d}`, mustKey, parentKey)) out.push({ title: decodeEntities(t), url: articleUrl(l), kind: 'news' })
+          if (t && l && hasPlaceWord(`${t} ${d}`, mustKey, parentKey)) out.push({ title: decodeEntities(t), url: articleUrl(l), kind: 'news', ts: parsePubTs(block) })
           if (out.length >= 12) break
         }
       }
@@ -806,6 +819,7 @@ export default {
               title: String(it.title),
               url: String(it.url),
               kind: it.kind === 'forum' ? 'forum' : 'news',
+              ...(it.ts ? { ts: it.ts } : {}),
             })),
           })
         }
@@ -879,6 +893,7 @@ export default {
             places,
             // forget what was seen for places that are no longer watched, so the record cannot grow without bound
             seen: Object.fromEntries(Object.entries(existing.seen ?? {}).filter(([label]) => labels.has(label))),
+            ...(existing.seenAt ? { seenAt: Object.fromEntries(Object.entries(existing.seenAt).filter(([label]) => labels.has(label))) } : {}),
             ...(Object.keys(pendingDigest).length ? { pendingDigest } : {}),
             ...(Object.keys(lastDigestAt).length ? { lastDigestAt } : {}),
             updatedAt: Date.now(),
@@ -1269,13 +1284,17 @@ export default {
         const sig = placeSignature(p)
         const combined = placeResults.has(sig) ? (placeResults.get(sig) ?? []) : []
 
+        const intervalMs = FREQ_MS[p.alertFreq] || 0
         let fresh = []
         if (combined.length) {
           const prev = rec.seen?.[p.label]
           const isFirstSeed = !Array.isArray(prev)
+          const newestTs = combined.reduce((m, s) => Math.max(m, s.ts || 0), 0)
+          const prevWatermark = typeof rec.seenAt?.[p.label] === 'number' ? rec.seenAt[p.label] : newestTs
           const isNew = (s) => !prev.includes(s.url) && !(s.raw && prev.includes(s.raw))
-          // Everything found is remembered as seen; only stories in the favourite's chosen topics raise an alert
-          fresh = isFirstSeed ? [] : wantedByTopic(p, combined.filter(isNew))
+          const isFreshNew = (s) => isNew(s) && isFreshAlertTs(s.ts, prevWatermark, intervalMs, nowMs)
+          // Everything found is remembered as seen; only genuinely newer stories in chosen topics raise an alert
+          fresh = isFirstSeed ? [] : wantedByTopic(p, combined.filter(isFreshNew))
           const anyNew = isFirstSeed || combined.some(isNew)
 
           if (anyNew) {
@@ -1283,11 +1302,12 @@ export default {
               ...rec.seen,
               [p.label]: [...new Set([...combined.map((s) => s.url), ...(isFirstSeed ? [] : prev)])].slice(0, 250),
             }
+            if (newestTs > 0) {
+              rec.seenAt = { ...rec.seenAt, [p.label]: Math.max(prevWatermark, newestTs) }
+            }
             dirty = true
           }
         }
-
-        const intervalMs = FREQ_MS[p.alertFreq] || 0
         if (intervalMs === 0) {
           if (!fresh.length) continue
           const first = fresh[0]

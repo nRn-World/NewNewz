@@ -6,6 +6,7 @@ import {
   type DigestStore,
   formatDigestLine,
   freqToMs,
+  isFreshAlertItem,
   queueDigestItems,
   takeDueDigest,
 } from '../alertDigest'
@@ -92,6 +93,21 @@ describe('alertDigest', () => {
     )
     expect(longLine.length).toBeLessThanOrEqual(140)
     expect(longLine).toMatch(/\(\+\d+\)$/)
+  })
+
+  it('rejects old rotating RSS stories and only alerts on genuinely newer news', () => {
+    const now = 1_700_000_000_000
+    const watermark = now - 2 * 3600_000 // latest seen story was 2h ago
+
+    // 12h old & 14h old stories rotating into feed -> must NOT alert
+    expect(isFreshAlertItem(now - 12 * 3600_000, watermark, 'instant', now)).toBe(false)
+    expect(isFreshAlertItem(now - 14 * 3600_000, watermark, 'instant', now)).toBe(false)
+    // Same timestamp as watermark -> must NOT alert
+    expect(isFreshAlertItem(watermark, watermark, 'instant', now)).toBe(false)
+    // Brand new story from 10 minutes ago -> MUST alert
+    expect(isFreshAlertItem(now - 10 * 60_000, watermark, 'instant', now)).toBe(true)
+    // 5-hour-old story even when watermark is 2 days ago -> too stale for instant alert
+    expect(isFreshAlertItem(now - 5 * 3600_000, now - 48 * 3600_000, 'instant', now)).toBe(false)
   })
 
   it('worker /push/subscribe preserves alertFreq, pendingDigest, and lastDigestAt across updates', async () => {

@@ -30,7 +30,7 @@ function countMapItems(map) {
 
 async function pollFavoritesInBackground() {
   try {
-    const data = await api.storage.local.get(['nnz_favs', 'nnz_seen', 'nnz_bg_fresh', 'nnz_badge'])
+    const data = await api.storage.local.get(['nnz_favs', 'nnz_seen', 'nnz_seen_at', 'nnz_bg_fresh', 'nnz_badge'])
     const favs = data.nnz_favs
     if (!favs || !Array.isArray(favs.places) || favs.places.length === 0) {
       await applyBadge(0)
@@ -47,7 +47,10 @@ async function pollFavoritesInBackground() {
     const respPlaces = Array.isArray(json?.places) ? json.places : []
 
     const seen = (data.nnz_seen && typeof data.nnz_seen === 'object') ? { ...data.nnz_seen } : {}
+    const seenAt = (data.nnz_seen_at && typeof data.nnz_seen_at === 'object') ? { ...data.nnz_seen_at } : {}
     const bgFresh = (data.nnz_bg_fresh && typeof data.nnz_bg_fresh === 'object') ? { ...data.nnz_bg_fresh } : {}
+    const nowMs = Date.now()
+    const maxAgeMs = 3 * 3600_000
     let changed = false
 
     for (const rp of respPlaces) {
@@ -57,10 +60,23 @@ async function pollFavoritesInBackground() {
       const prev = seen[lbl]
       const isSeed = !Array.isArray(prev)
       const prevSet = new Set(isSeed ? [] : prev)
-      const fresh = isSeed ? [] : items.filter((it) => it?.url && !prevSet.has(it.url))
+      const newestTs = items.reduce((m, it) => Math.max(m, Number(it?.ts || 0)), 0)
+      const prevWatermark = typeof seenAt[lbl] === 'number' ? seenAt[lbl] : newestTs
+      const fresh = isSeed
+        ? []
+        : items.filter((it) => {
+            if (!it?.url || prevSet.has(it.url)) return false
+            const ts = Number(it.ts || 0)
+            if (ts > 0) {
+              if (nowMs - ts > maxAgeMs) return false
+              if (prevWatermark > 0 && ts <= prevWatermark) return false
+            }
+            return true
+          })
 
       const mergedSeen = [...new Set([...items.map((it) => it.url).filter(Boolean), ...(isSeed ? [] : prev)])].slice(0, 250)
       seen[lbl] = mergedSeen
+      if (newestTs > 0) seenAt[lbl] = Math.max(prevWatermark, newestTs)
       changed = true
 
       if (fresh.length) {
@@ -79,7 +95,7 @@ async function pollFavoritesInBackground() {
 
     if (changed) {
       const total = Math.max(Number(data.nnz_badge || 0), countMapItems(bgFresh))
-      await api.storage.local.set({ nnz_seen: seen, nnz_bg_fresh: bgFresh, nnz_badge: total })
+      await api.storage.local.set({ nnz_seen: seen, nnz_seen_at: seenAt, nnz_bg_fresh: bgFresh, nnz_badge: total })
       await applyBadge(total)
     }
   } catch {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   formatDigestLine,
   freqToMs,
+  isFreshAlertItem,
   loadDigestStore,
   queueDigestItems,
   saveDigestStore,
@@ -554,8 +555,11 @@ export default function App() {
     const checkOnce = async () => {
       let seen: Record<string, string[]> = {}
       try { seen = JSON.parse(localStorage.getItem('newnewz.seen') ?? '{}') } catch { /* start over */ }
+      let seenAt: Record<string, number> = {}
+      try { seenAt = JSON.parse(localStorage.getItem('newnewz.seenAt') ?? '{}') } catch { /* start over */ }
       let digest = loadDigestStore()
       let digestDirty = false
+      const nowMs = Date.now()
       for (const f of favs.slice(0, 25)) {
         if (ctrl.signal.aborted) return
         try {
@@ -568,12 +572,18 @@ export default function App() {
           ])
           const combined = [...nOut.articles, ...fOut.articles].sort((a, b) => +b.date - +a.date)
           const old = seen[key]
-          const newOnes = old && combined.length ? combined.filter((a) => !old.includes(a.url)) : []
+          const newestTs = combined.reduce((m, a) => Math.max(m, +a.date || 0), 0)
+          const prevWatermark = typeof seenAt[key] === 'number' ? seenAt[key] : (newestTs || nowMs)
+          const newOnes =
+            old && combined.length
+              ? combined.filter((a) => !old.includes(a.url) && isFreshAlertItem(+a.date, prevWatermark, f.alertFreq, nowMs))
+              : []
           const fresh = f.alert?.length
             ? newOnes.filter((a) => topicsOf(a.orig ?? a.title, a.police).some((id) => f.alert!.includes(id)))
             : newOnes
           if (combined.length) {
             seen[key] = [...new Set([...combined.map((a) => a.url), ...(old ?? [])])].slice(0, 250)
+            seenAt[key] = Math.max(prevWatermark, newestTs)
           }
           if (fresh.length) setFreshArts((u) => ({ ...u, [key]: [...fresh, ...(u[key] ?? [])].slice(0, 50) }))
           const intervalMs = freqToMs(f.alertFreq)
@@ -629,6 +639,7 @@ export default function App() {
         await new Promise((x) => setTimeout(x, 1800))
       }
       try { localStorage.setItem('newnewz.seen', JSON.stringify(seen)) } catch { /* private mode */ }
+      try { localStorage.setItem('newnewz.seenAt', JSON.stringify(seenAt)) } catch { /* private mode */ }
       if (digestDirty) saveDigestStore(digest)
     }
     void check()
