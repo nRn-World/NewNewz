@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  formatDigestLine,
+  freqToMs,
+  loadDigestStore,
+  queueDigestItems,
+  saveDigestStore,
+  takeDueDigest,
+} from './alertDigest'
+import {
   type BeforeInstallPromptEvent,
   canUseNotifications,
   getNotificationPerm,
@@ -504,6 +512,8 @@ export default function App() {
     const checkOnce = async () => {
       let seen: Record<string, string[]> = {}
       try { seen = JSON.parse(localStorage.getItem('newnewz.seen') ?? '{}') } catch { /* start over */ }
+      let digest = loadDigestStore()
+      let digestDirty = false
       for (const f of favs.slice(0, 25)) {
         if (ctrl.signal.aborted) return
         try {
@@ -515,35 +525,69 @@ export default function App() {
             wantForum ? forum(f, 0, 12, undefined, ctrl.signal).catch(() => ({ articles: [] as Article[] })) : Promise.resolve({ articles: [] as Article[] }),
           ])
           const combined = [...nOut.articles, ...fOut.articles].sort((a, b) => +b.date - +a.date)
-          if (!combined.length) continue
           const old = seen[key]
-          const newOnes = old ? combined.filter((a) => !old.includes(a.url)) : []
+          const newOnes = old && combined.length ? combined.filter((a) => !old.includes(a.url)) : []
           const fresh = f.alert?.length
             ? newOnes.filter((a) => topicsOf(a.orig ?? a.title, a.police).some((id) => f.alert!.includes(id)))
             : newOnes
-          seen[key] = [...new Set([...combined.map((a) => a.url), ...(old ?? [])])].slice(0, 250)
+          if (combined.length) {
+            seen[key] = [...new Set([...combined.map((a) => a.url), ...(old ?? [])])].slice(0, 250)
+          }
           if (fresh.length) setFreshArts((u) => ({ ...u, [key]: [...fresh, ...(u[key] ?? [])].slice(0, 50) }))
-          if (
-            fresh.length &&
+          const intervalMs = freqToMs(f.alertFreq)
+          const canNotify =
             !pushActive &&
             canUseNotifications() &&
             getNotificationPerm() === 'granted' &&
             !inQuiet(f.cat ? loadQuiet()[f.cat] : undefined)
-          ) {
-            const [first] = await translate([fresh[0]], langRef.current, ctrl.signal)
-            const deepUrl = `./#p=${encodePlace(f, 0)}${first.forum ? '&tab=forum' : ''}`
-            const prefix = first.forum ? `💬 ${key}` : `📰 ${key}`
-            await showAppNotification(
-              prefix,
-              fresh.length > 1 ? `${first.title} (+${fresh.length - 1})` : first.title,
-              deepUrl,
-              key,
-            )
+          if (intervalMs === 0) {
+            if (fresh.length && canNotify) {
+              const [first] = await translate([fresh[0]], langRef.current, ctrl.signal)
+              const deepUrl = `./#p=${encodePlace(f, 0)}${first.forum ? '&tab=forum' : ''}`
+              const prefix = first.forum ? `💬 ${key}` : `📰 ${key}`
+              await showAppNotification(
+                prefix,
+                fresh.length > 1 ? `${first.title} (+${fresh.length - 1})` : first.title,
+                deepUrl,
+                key,
+              )
+            }
+          } else if (!pushActive) {
+            if (fresh.length) {
+              digest = queueDigestItems(
+                digest,
+                key,
+                fresh.map((a) => ({ title: a.orig ?? a.title, url: a.url, forum: a.forum })),
+              )
+              digestDirty = true
+            }
+            if (canNotify) {
+              const { due, next } = takeDueDigest(digest, key, f.alertFreq)
+              if (due.length) {
+                digest = next
+                digestDirty = true
+                const dummy = due.slice(0, 12).map((d) => ({
+                  url: d.url,
+                  title: d.title,
+                  source: '',
+                  date: new Date(),
+                  forum: d.forum,
+                }))
+                const translated = await translate(dummy, langRef.current, ctrl.signal)
+                const titles = [...translated.map((a) => a.title), ...due.slice(12).map((d) => d.title)]
+                const first = due[0]
+                const deepUrl = `./#p=${encodePlace(f, 0)}${first.forum ? '&tab=forum' : ''}`
+                const prefix = first.forum ? `💬 ${key}` : `📰 ${key}`
+                const body = formatDigestLine(titles, tr(langRef.current, 'digestLead', { n: String(due.length) }))
+                await showAppNotification(prefix, body, deepUrl, `${key}-digest`)
+              }
+            }
           }
         } catch { /* retry next round */ }
         await new Promise((x) => setTimeout(x, 1800))
       }
       try { localStorage.setItem('newnewz.seen', JSON.stringify(seen)) } catch { /* private mode */ }
+      if (digestDirty) saveDigestStore(digest)
     }
     void check()
     // When server/native background push is already active, poll in-tab less aggressively (4 min vs 60 s).

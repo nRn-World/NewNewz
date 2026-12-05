@@ -139,6 +139,7 @@ export function syncNativeAndroidFavorites(
         alert: f.alert,
         alertNews: f.alertNews !== false,
         alertForum: f.alertForum !== false,
+        alertFreq: f.alertFreq || 'instant',
       })),
     })
     window.NewNewzAndroid.syncFavorites(payload)

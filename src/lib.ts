@@ -1,3 +1,5 @@
+import type { AlertFreq } from './alertDigest'
+export type { AlertFreq } from './alertDigest'
 import {
   isNativeAndroidApp,
   nativeAndroidFetchText,
@@ -42,6 +44,7 @@ export type Place = {
   alert?: string[]
   alertNews?: boolean
   alertForum?: boolean
+  alertFreq?: AlertFreq
 } // parts: most specific first
 export type Article = {
   url: string
@@ -2193,6 +2196,7 @@ export async function syncPushSubscription(favs: Place[], lang: string, quietMap
           alert: f.alert,
           alertNews: f.alertNews !== false,
           alertForum: f.alertForum !== false,
+          alertFreq: f.alertFreq || 'instant',
         })),
       }),
     })

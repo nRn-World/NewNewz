@@ -42,6 +42,9 @@ const en: D = {
   radiusNote: 'Including GPS-tagged alerts within {km} km.',
   backupTitle: 'Backup & sync devices', exportBtn: '⬇ Export backup', importBtn: '⬆ Import backup',
   importOk: 'Backup restored!', importErr: 'Invalid backup file.', refreshNow: 'Refresh now',
+  alertFreq: 'Notify', freqInstant: 'Immediately (every update)', freq1h: 'Every hour', freq3h: 'Every 3 hours', freq5h: 'Every 5 hours', freq10h: 'Every 10 hours',
+  freq1d: 'Every day', freq2d: 'Every 2 days', freq3d: 'Every 3 days', freq1w: 'Every week', freq2w: 'Every 2 weeks', freq1m: 'Every month',
+  digestLead: '{n} missed stories to check:',
 }
 
 const sv: D = {
@@ -83,6 +86,9 @@ const sv: D = {
   radiusNote: 'Inkluderar GPS-taggade händelser inom {km} km.',
   backupTitle: 'Backup & flytta enhet', exportBtn: '⬇ Exportera backup', importBtn: '⬆ Importera backup',
   importOk: 'Backup återställd!', importErr: 'Ogiltig backup-fil.', refreshNow: 'Uppdatera nu',
+  alertFreq: 'Notisfrekvens', freqInstant: 'Direkt (minsta händelse)', freq1h: 'Varje timme', freq3h: 'Var 3:e timme', freq5h: 'Var 5:e timme', freq10h: 'Var 10:e timme',
+  freq1d: 'Varje dag', freq2d: 'Varannan dag', freq3d: 'Var 3:e dag', freq1w: 'Varje vecka', freq2w: 'Varannan vecka', freq1m: 'Varje månad',
+  digestLead: '{n} missade nyheter att titta på:',
 }
 
 const tr_: D = {

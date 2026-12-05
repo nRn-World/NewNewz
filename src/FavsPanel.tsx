@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { ALERT_FREQS, type AlertFreq } from './alertDigest'
 import { canUseNotifications, isStandaloneApp } from './androidBridge'
 import Compare from './Compare'
 import { RSS_PRESETS } from './directNews'
@@ -134,6 +135,11 @@ export default function FavsPanel({
     commitFavs(favs.map((x) => (label(x) === k ? { ...x, [field]: enabled } : x)))
   }
 
+  const setAlertFreq = (f: Place, freq: AlertFreq) => {
+    const k = label(f)
+    commitFavs(favs.map((x) => (label(x) === k ? { ...x, alertFreq: freq === 'instant' ? undefined : freq } : x)))
+  }
+
   const searchWatchAddress = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!addrQuery.trim() || addrBusy) return
@@ -241,6 +247,7 @@ export default function FavsPanel({
     const k = label(f)
     const isCmp = cmpSel.includes(k)
     const hasTopicAlerts = !!f.alert?.length
+    const hasCustomFreq = !!f.alertFreq && f.alertFreq !== 'instant'
     const isAlertExpanded = alertOpen === k
     const watchNews = f.alertNews !== false
     const watchForum = f.alertForum !== false
@@ -265,13 +272,13 @@ export default function FavsPanel({
         )}
         <button
           type="button"
-          className={hasTopicAlerts || isAlertExpanded ? 'bell on' : 'bell'}
+          className={hasTopicAlerts || hasCustomFreq || isAlertExpanded ? 'bell on' : 'bell'}
           onClick={() => setAlertOpen(isAlertExpanded ? null : k)}
           title={t('alerts')}
           aria-label={`${t('alerts')} ${k}`}
           aria-expanded={isAlertExpanded}
         >
-          🔔{hasTopicAlerts ? ` ${f.alert!.length}` : ''}
+          🔔{hasTopicAlerts ? ` ${f.alert!.length}` : ''}{hasCustomFreq ? ` ${f.alertFreq}` : ''}
         </button>
         <button
           type="button"
@@ -310,6 +317,22 @@ export default function FavsPanel({
               <label className="row" style={{ gap: 3 }}>
                 <input type="checkbox" checked={watchForum} onChange={(e) => setSourceToggle(f, 'alertForum', e.target.checked)} />
                 <span>{t('forum')}</span>
+              </label>
+            </div>
+            <div className="row" style={{ marginBottom: 6 }}>
+              <label className="row" style={{ gap: 6 }}>
+                <small>{t('alertFreq')}:</small>
+                <select
+                  value={f.alertFreq ?? 'instant'}
+                  aria-label={`${t('alertFreq')} ${k}`}
+                  onChange={(e) => setAlertFreq(f, e.target.value as AlertFreq)}
+                >
+                  {ALERT_FREQS.map((fq) => (
+                    <option key={fq.id} value={fq.id}>
+                      {t(`freq${fq.id.charAt(0).toUpperCase()}${fq.id.slice(1)}`)}
+                    </option>
+                  ))}
+                </select>
               </label>
             </div>
             <small>{t('alertTopics')}:</small>

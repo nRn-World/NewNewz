@@ -705,6 +705,41 @@ async function safeFetch(initialUrl, init, validateUrl, maxRedirects = 3) {
   return null
 }
 
+const FREQ_MS = {
+  instant: 0,
+  '1h': 3600_000,
+  '3h': 3 * 3600_000,
+  '5h': 5 * 3600_000,
+  '10h': 10 * 3600_000,
+  '1d': 24 * 3600_000,
+  '2d': 2 * 24 * 3600_000,
+  '3d': 3 * 24 * 3600_000,
+  '1w': 7 * 24 * 3600_000,
+  '2w': 14 * 24 * 3600_000,
+  '1m': 30 * 24 * 3600_000,
+}
+
+function formatDigestBody(items, lang = 'en') {
+  const clean = items.map((s) => String(s.title || '').replace(/\s+/g, ' ').trim()).filter(Boolean)
+  if (!clean.length) return ''
+  if (clean.length === 1) return clean[0]
+  const lead = lang === 'sv'
+    ? `${clean.length} missade nyheter att titta på:`
+    : `${clean.length} missed stories to check:`
+  let line = lead
+  let shown = 0
+  for (const t of clean) {
+    const sep = shown === 0 ? ' ' : ' · '
+    const candidate = `${line}${sep}${t}`
+    if (shown > 0 && candidate.length > 408) {
+      return `${line} (+${clean.length - shown})`
+    }
+    line = candidate
+    shown++
+  }
+  return line
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url)
@@ -1207,6 +1242,7 @@ export default {
     }
 
     // 3. Fan out results to subscribers; write back ONLY when first-seeding or when fresh items actually arrived
+    const nowMs = Date.now()
     for (const { key, rec } of subs) {
       if (!rec?.subscription?.endpoint || !Array.isArray(rec.places) || !rec.places.length) continue
       let dirty = false
@@ -1215,49 +1251,102 @@ export default {
       for (const p of rec.places) {
         if (!p?.label || (p.cat && inQuietHours(rec.quiet?.[p.cat], rec.tz))) continue
         const sig = placeSignature(p)
-        if (!placeResults.has(sig)) continue
-        const combined = placeResults.get(sig) ?? []
-        if (!combined.length) continue
+        const combined = placeResults.has(sig) ? (placeResults.get(sig) ?? []) : []
 
-        const prev = rec.seen?.[p.label]
-        const isFirstSeed = !Array.isArray(prev)
-        const isNew = (s) => !prev.includes(s.url) && !(s.raw && prev.includes(s.raw))
-        // Everything found is remembered as seen; only stories in the favourite's chosen topics raise an alert
-        const fresh = isFirstSeed ? [] : wantedByTopic(p, combined.filter(isNew))
-        const anyNew = isFirstSeed || combined.some(isNew)
+        let fresh = []
+        if (combined.length) {
+          const prev = rec.seen?.[p.label]
+          const isFirstSeed = !Array.isArray(prev)
+          const isNew = (s) => !prev.includes(s.url) && !(s.raw && prev.includes(s.raw))
+          // Everything found is remembered as seen; only stories in the favourite's chosen topics raise an alert
+          fresh = isFirstSeed ? [] : wantedByTopic(p, combined.filter(isNew))
+          const anyNew = isFirstSeed || combined.some(isNew)
 
-        if (anyNew) {
-          rec.seen = {
-            ...rec.seen,
-            [p.label]: [...new Set([...combined.map((s) => s.url), ...(isFirstSeed ? [] : prev)])].slice(0, 250),
+          if (anyNew) {
+            rec.seen = {
+              ...rec.seen,
+              [p.label]: [...new Set([...combined.map((s) => s.url), ...(isFirstSeed ? [] : prev)])].slice(0, 250),
+            }
+            dirty = true
           }
-          dirty = true
         }
-        if (!fresh.length) continue
 
-        const first = fresh[0]
-        const isForum = first.kind === 'forum'
-        const deepUrl = p.hash ? `./#p=${p.hash}${isForum ? '&tab=forum' : ''}` : './'
-        const titlePrefix = isForum ? `💬 ${p.label}` : `📰 ${p.label}`
-        try {
-          const pushRes = await deliverPush(
-            rec.subscription,
-            {
-              title: titlePrefix,
-              body: fresh.length > 1 ? `${first.title} (+${fresh.length - 1})` : first.title,
-              tag: `${p.label}-${first.kind}`,
-              url: deepUrl,
-            },
-            vapid,
-            env.VAPID_SUBJECT,
-          )
-          if (pushRes.status === 404 || pushRes.status === 410) {
-            await deleteSubRecord(env, key)
-            dirty = false
-            deadSub = true
-            break
+        const intervalMs = FREQ_MS[p.alertFreq] || 0
+        if (intervalMs === 0) {
+          if (!fresh.length) continue
+          const first = fresh[0]
+          const isForum = first.kind === 'forum'
+          const deepUrl = p.hash ? `./#p=${p.hash}${isForum ? '&tab=forum' : ''}` : './'
+          const titlePrefix = isForum ? `💬 ${p.label}` : `📰 ${p.label}`
+          try {
+            const pushRes = await deliverPush(
+              rec.subscription,
+              {
+                title: titlePrefix,
+                body: fresh.length > 1 ? `${first.title} (+${fresh.length - 1})` : first.title,
+                tag: `${p.label}-${first.kind}`,
+                url: deepUrl,
+              },
+              vapid,
+              env.VAPID_SUBJECT,
+            )
+            if (pushRes.status === 404 || pushRes.status === 410) {
+              await deleteSubRecord(env, key)
+              dirty = false
+              deadSub = true
+              break
+            }
+          } catch { /* transient push error */ }
+        } else {
+          if (fresh.length) {
+            const prevQueue = Array.isArray(rec.pendingDigest?.[p.label]) ? rec.pendingDigest[p.label] : []
+            const seenUrls = new Set()
+            const mergedQueue = []
+            for (const item of [...fresh.map((s) => ({ title: s.title, url: s.url, kind: s.kind })), ...prevQueue]) {
+              if (!item?.url || seenUrls.has(item.url)) continue
+              seenUrls.add(item.url)
+              mergedQueue.push(item)
+              if (mergedQueue.length >= 50) break
+            }
+            rec.pendingDigest = { ...rec.pendingDigest, [p.label]: mergedQueue }
+            if (typeof rec.lastDigestAt?.[p.label] !== 'number') {
+              rec.lastDigestAt = { ...rec.lastDigestAt, [p.label]: nowMs }
+            }
+            dirty = true
           }
-        } catch { /* transient push error */ }
+
+          const pending = rec.pendingDigest?.[p.label]
+          const lastAt = rec.lastDigestAt?.[p.label] ?? nowMs
+          if (Array.isArray(pending) && pending.length > 0 && nowMs - lastAt >= intervalMs) {
+            const first = pending[0]
+            const isForum = first.kind === 'forum'
+            const deepUrl = p.hash ? `./#p=${p.hash}${isForum ? '&tab=forum' : ''}` : './'
+            const titlePrefix = isForum ? `💬 ${p.label}` : `📰 ${p.label}`
+            const body = formatDigestBody(pending, rec.lang)
+            try {
+              const pushRes = await deliverPush(
+                rec.subscription,
+                {
+                  title: titlePrefix,
+                  body,
+                  tag: `${p.label}-digest`,
+                  url: deepUrl,
+                },
+                vapid,
+                env.VAPID_SUBJECT,
+              )
+              if (pushRes.status === 404 || pushRes.status === 410) {
+                await deleteSubRecord(env, key)
+                dirty = false
+                deadSub = true
+                break
+              }
+              rec.pendingDigest = { ...rec.pendingDigest, [p.label]: [] }
+              rec.lastDigestAt = { ...rec.lastDigestAt, [p.label]: nowMs }
+              dirty = true
+            } catch { /* transient push error */ }
+          }
+        }
       }
 
       if (dirty && !deadSub) {

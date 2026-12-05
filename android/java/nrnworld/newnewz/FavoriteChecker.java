@@ -36,6 +36,8 @@ public final class FavoriteChecker {
     public static final String KEY_PAYLOAD = "synced_payload";
     private static final String KEY_SEEN_MAP = "seen_map_json";
     private static final String KEY_SEEDED = "seeded_labels_json";
+    private static final String KEY_DIGEST_MAP = "digest_map_json";
+    private static final String KEY_LAST_DIGEST = "last_digest_json";
     private static final String DEFAULT_WORKER = "https://newnewz-proxy.bynrnworld.workers.dev";
     private static final String APP_BASE = "https://nrnworld.one/NewNewz/";
     public static final int JOB_ID = 4201;
@@ -541,6 +543,50 @@ public final class FavoriteChecker {
         }
     }
 
+    private static long freqToMillis(String freq) {
+        if (freq == null || freq.isEmpty() || "instant".equals(freq)) return 0L;
+        switch (freq) {
+            case "1h": return 3600_000L;
+            case "3h": return 3L * 3600_000L;
+            case "5h": return 5L * 3600_000L;
+            case "10h": return 10L * 3600_000L;
+            case "1d": return 24L * 3600_000L;
+            case "2d": return 2L * 24L * 3600_000L;
+            case "3d": return 3L * 24L * 3600_000L;
+            case "1w": return 7L * 24L * 3600_000L;
+            case "2w": return 14L * 24L * 3600_000L;
+            case "1m": return 30L * 24L * 3600_000L;
+            default: return 0L;
+        }
+    }
+
+    private static String formatDigestLine(JSONArray items, String lang) {
+        List<String> titles = new ArrayList<String>();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            String t = it.optString("title", "").replaceAll("\\s+", " ").trim();
+            if (!t.isEmpty()) titles.add(t);
+        }
+        if (titles.isEmpty()) return "";
+        if (titles.size() == 1) return titles.get(0);
+        String lead = "sv".equals(lang)
+                ? titles.size() + " missade nyheter att titta p\u00e5:"
+                : titles.size() + " missed stories to check:";
+        StringBuilder sb = new StringBuilder(lead);
+        int shown = 0;
+        for (String t : titles) {
+            String sep = (shown == 0) ? " " : " \u00b7 ";
+            if (shown > 0 && sb.length() + sep.length() + t.length() > 408) {
+                sb.append(" (+").append(titles.size() - shown).append(")");
+                break;
+            }
+            sb.append(sep).append(t);
+            shown++;
+        }
+        return sb.toString();
+    }
+
     public static synchronized void pollNow(Context ctx, boolean seedOnlyNew) {
         try {
             SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -586,6 +632,17 @@ public final class FavoriteChecker {
             if (respPlaces == null) return;
 
             JSONObject seenMap = new JSONObject(sp.getString(KEY_SEEN_MAP, "{}"));
+            JSONObject digestMap = new JSONObject(sp.getString(KEY_DIGEST_MAP, "{}"));
+            JSONObject lastDigestMap = new JSONObject(sp.getString(KEY_LAST_DIGEST, "{}"));
+            String lang = payload.optString("lang", "sv");
+            long nowMs = System.currentTimeMillis();
+            Map<String, String> freqByLabel = new HashMap<String, String>();
+            for (int i = 0; i < Math.min(places.length(), MAX_FAVS); i++) {
+                JSONObject p = places.optJSONObject(i);
+                if (p == null) continue;
+                String lbl = p.optString("label", "");
+                if (!lbl.isEmpty()) freqByLabel.put(lbl, p.optString("alertFreq", "instant"));
+            }
             boolean changed = false;
 
             for (int i = 0; i < respPlaces.length(); i++) {
@@ -641,19 +698,79 @@ public final class FavoriteChecker {
                 if (!fresh.isEmpty()) {
                     seenMap.put(label, mergedSeen);
                     changed = true;
-                    if (!seedOnlyNew && !inQuietHours(quietMap, cat)) {
-                        JSONObject first = fresh.get(0);
-                        String kind = first.optString("kind", "news");
+                    long intervalMs = freqToMillis(freqByLabel.get(label));
+                    if (intervalMs == 0L) {
+                        if (!seedOnlyNew && !inQuietHours(quietMap, cat)) {
+                            JSONObject first = fresh.get(0);
+                            String kind = first.optString("kind", "news");
+                            boolean isForum = "forum".equals(kind);
+                            String titlePrefix = (isForum ? "\uD83D\uDCAC " : "\uD83D\uDCF0 ") + label;
+                            String firstTitle = first.optString("title", "New update");
+                            String bodyText = fresh.size() > 1
+                                    ? firstTitle + " (+" + (fresh.size() - 1) + ")"
+                                    : firstTitle;
+                            String deepUrl = hash.isEmpty()
+                                    ? APP_BASE
+                                    : APP_BASE + "#p=" + hash + (isForum ? "&tab=forum" : "");
+                            NotificationHelper.show(ctx, titlePrefix, bodyText, deepUrl, label + "-" + kind);
+                        }
+                    } else if (!seedOnlyNew) {
+                        JSONArray prevQueue = digestMap.optJSONArray(label);
+                        JSONArray nextQueue = new JSONArray();
+                        Set<String> qSeen = new HashSet<String>();
+                        for (JSONObject it : fresh) {
+                            String u = it.optString("url", "");
+                            if (u.isEmpty() || !qSeen.add(u)) continue;
+                            JSONObject item = new JSONObject();
+                            item.put("title", it.optString("title", ""));
+                            item.put("url", u);
+                            item.put("kind", it.optString("kind", "news"));
+                            nextQueue.put(item);
+                            if (nextQueue.length() >= 50) break;
+                        }
+                        if (prevQueue != null) {
+                            for (int q = 0; q < prevQueue.length() && nextQueue.length() < 50; q++) {
+                                JSONObject it = prevQueue.optJSONObject(q);
+                                if (it == null) continue;
+                                String u = it.optString("url", "");
+                                if (!u.isEmpty() && qSeen.add(u)) {
+                                    nextQueue.put(it);
+                                }
+                            }
+                        }
+                        digestMap.put(label, nextQueue);
+                        if (!lastDigestMap.has(label)) {
+                            lastDigestMap.put(label, nowMs);
+                        }
+                    }
+                }
+            }
+
+            if (!seedOnlyNew) {
+                for (int i = 0; i < Math.min(places.length(), MAX_FAVS); i++) {
+                    JSONObject p = places.optJSONObject(i);
+                    if (p == null) continue;
+                    String label = p.optString("label", "");
+                    String cat = p.optString("cat", "");
+                    String hash = p.optString("hash", "");
+                    long intervalMs = freqToMillis(p.optString("alertFreq", "instant"));
+                    if (label.isEmpty() || intervalMs <= 0L || inQuietHours(quietMap, cat)) continue;
+                    JSONArray pending = digestMap.optJSONArray(label);
+                    if (pending == null || pending.length() == 0) continue;
+                    long lastAt = lastDigestMap.optLong(label, nowMs);
+                    if (nowMs - lastAt >= intervalMs) {
+                        JSONObject first = pending.optJSONObject(0);
+                        String kind = first != null ? first.optString("kind", "news") : "news";
                         boolean isForum = "forum".equals(kind);
                         String titlePrefix = (isForum ? "\uD83D\uDCAC " : "\uD83D\uDCF0 ") + label;
-                        String firstTitle = first.optString("title", "New update");
-                        String bodyText = fresh.size() > 1
-                                ? firstTitle + " (+" + (fresh.size() - 1) + ")"
-                                : firstTitle;
+                        String bodyText = formatDigestLine(pending, lang);
                         String deepUrl = hash.isEmpty()
                                 ? APP_BASE
                                 : APP_BASE + "#p=" + hash + (isForum ? "&tab=forum" : "");
-                        NotificationHelper.show(ctx, titlePrefix, bodyText, deepUrl, label + "-" + kind);
+                        NotificationHelper.show(ctx, titlePrefix, bodyText, deepUrl, label + "-digest");
+                        digestMap.remove(label);
+                        lastDigestMap.put(label, nowMs);
+                        changed = true;
                     }
                 }
             }
@@ -666,6 +783,8 @@ public final class FavoriteChecker {
                 sp.edit()
                         .putString(KEY_SEEN_MAP, seenMap.toString())
                         .putString(KEY_SEEDED, nextSeeded.toString())
+                        .putString(KEY_DIGEST_MAP, digestMap.toString())
+                        .putString(KEY_LAST_DIGEST, lastDigestMap.toString())
                         .apply();
             }
         } catch (Exception ignored) {
