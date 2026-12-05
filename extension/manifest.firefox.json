@@ -1,32 +1,43 @@
 {
   "manifest_version": 3,
-  "name": "NewNewz",
+  "name": "NewNewz — Local News & 3D Globe",
+  "short_name": "NewNewz",
   "version": "1.6.1",
-  "description": "Spin the 3D globe. Click any street, neighbourhood or city on Earth to read local news and forum posts.",
+  "author": "nRnWorld",
+  "homepage_url": "https://nrnworld.one/NewNewz/",
+  "description": "Spin the 3D globe. Click any street, neighbourhood or city on Earth for local news, police updates, forums & custom alerts.",
   "browser_specific_settings": {
     "gecko": {
       "id": "newnewz@nrnworld.one",
-      "strict_min_version": "109.0"
+      "strict_min_version": "109.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
     }
   },
   "icons": {
-    "48": "icons/icon-192.png",
-    "128": "icons/icon-192.png",
-    "192": "icons/icon-192.png"
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   },
   "action": {
     "default_title": "Open NewNewz",
     "default_icon": {
-      "48": "icons/icon-192.png",
-      "128": "icons/icon-192.png"
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
     }
   },
   "sidebar_action": {
     "default_title": "NewNewz",
     "default_panel": "index.html",
     "default_icon": {
-      "48": "icons/icon-192.png",
-      "128": "icons/icon-192.png"
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
     }
   },
   "background": {

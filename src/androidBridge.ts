@@ -42,6 +42,7 @@ export function isNativeAndroidApp(): boolean {
 export function isStandaloneApp(): boolean {
   if (isNativeAndroidApp()) return true
   if (typeof window === 'undefined') return false
+  if (/^(chrome|moz)-extension:$/i.test(window.location?.protocol ?? '')) return true
   if (window.matchMedia?.('(display-mode: standalone)').matches) return true
   if (window.matchMedia?.('(display-mode: fullscreen)').matches) return true
   return (navigator as { standalone?: boolean }).standalone === true

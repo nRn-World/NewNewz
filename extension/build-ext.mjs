@@ -51,6 +51,7 @@ function zipDir(srcDir, zipPath) {
 for (const target of ['chrome', 'firefox']) {
   const dir = join(OUT, target)
   cpSync(BASE_OUT, dir, { recursive: true })
+  cpSync(join(__dirname, 'icons'), join(dir, 'icons'), { recursive: true })
   cpSync(join(__dirname, `manifest.${target}.json`), join(dir, 'manifest.json'))
   cpSync(join(__dirname, 'background.js'), join(dir, 'background.js'))
   const zipPath = join(OUT, `NewNewz-${target}.zip`)
