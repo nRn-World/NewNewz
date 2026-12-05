@@ -612,6 +612,31 @@ export default function App() {
     translate(items, langRef.current).then((a) => setOnly((o) => (o && o.key === key ? { key, items: a } : o)))
   }
 
+  // Re-translate unread-only favourite view and My Paper whenever UI language changes
+  const onlyRef = useRef(only)
+  const mineRef = useRef(mine)
+  useEffect(() => {
+    onlyRef.current = only
+    mineRef.current = mine
+  }, [only, mine])
+  useEffect(() => {
+    const ctrl = new AbortController()
+    const curOnly = onlyRef.current
+    if (curOnly?.items.length) {
+      const key = curOnly.key
+      void translate(curOnly.items, lang, ctrl.signal).then((items) => {
+        if (!ctrl.signal.aborted) setOnly((o) => (o && o.key === key ? { key, items } : o))
+      })
+    }
+    const curMine = mineRef.current
+    if (curMine?.length) {
+      void translate(curMine, lang, ctrl.signal).then((items) => {
+        if (!ctrl.signal.aborted) setMine((prev) => (prev ? items : null))
+      })
+    }
+    return () => ctrl.abort()
+  }, [lang])
+
   const sharePlace = async () => {
     if (!place) return
     const url = `${location.origin}${location.pathname}#p=${encodePlace(place, level)}`
