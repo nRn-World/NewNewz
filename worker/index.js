@@ -228,6 +228,19 @@ function articleUrl(rawLink) {
 }
 
 const LEVELS = new Set(['street', 'district', 'city', 'state', 'country'])
+const FREQ_MS = {
+  instant: 0,
+  '1h': 3600_000,
+  '3h': 3 * 3600_000,
+  '5h': 5 * 3600_000,
+  '10h': 10 * 3600_000,
+  '1d': 24 * 3600_000,
+  '2d': 2 * 24 * 3600_000,
+  '3d': 3 * 24 * 3600_000,
+  '1w': 7 * 24 * 3600_000,
+  '2w': 14 * 24 * 3600_000,
+  '1m': 30 * 24 * 3600_000,
+}
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
 
 /** Keeps only the fields the alert check uses, with bounded sizes, so a client cannot store arbitrary data here. */
@@ -240,6 +253,8 @@ function cleanPlace(p) {
   if (!label || !parts.length) return null
   const cc = str(p?.cc, 2).toUpperCase()
   const alert = (Array.isArray(p?.alert) ? p.alert : []).filter((x) => typeof x === 'string').slice(0, 20).map((x) => x.slice(0, 24))
+  const rawFreq = str(p?.alertFreq, 12)
+  const alertFreq = Object.prototype.hasOwnProperty.call(FREQ_MS, rawFreq) && rawFreq !== 'instant' ? rawFreq : undefined
   return {
     label,
     hash: str(p?.hash, 1500),
@@ -250,6 +265,7 @@ function cleanPlace(p) {
     ...(typeof p?.lat === 'number' && typeof p?.lon === 'number' ? { lat: p.lat, lon: p.lon } : {}),
     alertNews: p?.alertNews !== false,
     alertForum: p?.alertForum !== false,
+    ...(alertFreq ? { alertFreq } : {}),
   }
 }
 
@@ -705,20 +721,6 @@ async function safeFetch(initialUrl, init, validateUrl, maxRedirects = 3) {
   return null
 }
 
-const FREQ_MS = {
-  instant: 0,
-  '1h': 3600_000,
-  '3h': 3 * 3600_000,
-  '5h': 5 * 3600_000,
-  '10h': 10 * 3600_000,
-  '1d': 24 * 3600_000,
-  '2d': 2 * 24 * 3600_000,
-  '3d': 3 * 24 * 3600_000,
-  '1w': 7 * 24 * 3600_000,
-  '2w': 14 * 24 * 3600_000,
-  '1m': 30 * 24 * 3600_000,
-}
-
 function formatDigestBody(items, lang = 'en') {
   const clean = items.map((s) => String(s.title || '').replace(/\s+/g, ' ').trim()).filter(Boolean)
   if (!clean.length) return ''
@@ -856,7 +858,14 @@ export default {
           const existing = (await getSubRecord(env, k)) ?? {}
           const places = (Array.isArray(body.places) ? body.places.slice(0, 30) : []).map(cleanPlace).filter(Boolean)
           const labels = new Set(places.map((p) => p.label))
+          const digestLabels = new Set(places.filter((p) => p.alertFreq && FREQ_MS[p.alertFreq] > 0).map((p) => p.label))
           const tz = cleanTimeZone(body.tz)
+          const pendingDigest = Object.fromEntries(
+            Object.entries(existing.pendingDigest ?? {}).filter(([label]) => digestLabels.has(label)),
+          )
+          const lastDigestAt = Object.fromEntries(
+            Object.entries(existing.lastDigestAt ?? {}).filter(([label]) => digestLabels.has(label)),
+          )
           await putSubRecord(env, k, {
             subscription: { endpoint: ep, keys: { p256dh: keys.p256dh, auth: keys.auth } },
             lang: String(body.lang || 'en').slice(0, 5),
@@ -865,6 +874,8 @@ export default {
             places,
             // forget what was seen for places that are no longer watched, so the record cannot grow without bound
             seen: Object.fromEntries(Object.entries(existing.seen ?? {}).filter(([label]) => labels.has(label))),
+            ...(Object.keys(pendingDigest).length ? { pendingDigest } : {}),
+            ...(Object.keys(lastDigestAt).length ? { lastDigestAt } : {}),
             updatedAt: Date.now(),
           })
           return new Response(JSON.stringify({ ok: true }), { headers: { ...cors, 'Content-Type': 'application/json' } })

@@ -629,7 +629,9 @@ public final class FavoriteChecker {
             if (respPlaces == null) {
                 respPlaces = pollViaWorkerFallback(workerUrl, targetPlaces, payload.optString("lang", "sv"));
             }
-            if (respPlaces == null) return;
+            if (respPlaces == null) {
+                respPlaces = new JSONArray();
+            }
 
             JSONObject seenMap = new JSONObject(sp.getString(KEY_SEEN_MAP, "{}"));
             JSONObject digestMap = new JSONObject(sp.getString(KEY_DIGEST_MAP, "{}"));
